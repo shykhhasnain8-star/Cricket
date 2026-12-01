@@ -31,14 +31,40 @@ jobs:
           npx cap init "Gully Cricket Mashinas" "com.hasnain.gullycricket" --web-dir=www
           npx cap add android
 
-      - name: Build APK
+      - name: Configure signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEYSTORE_ALIAS: ${{ secrets.KEYSTORE_ALIAS }}
+          KEYSTORE_ALIAS_PASSWORD: ${{ secrets.KEYSTORE_ALIAS_PASSWORD }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 --decode > android/app/gully-release.jks
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/build.gradle")
+          s = p.read_text()
+          s = s.replace("    buildTypes {", """    signingConfigs {
+              release {
+                  storeFile file("gully-release.jks")
+                  storePassword System.getenv("KEYSTORE_PASSWORD")
+                  keyAlias System.getenv("KEYSTORE_ALIAS")
+                  keyPassword System.getenv("KEYSTORE_ALIAS_PASSWORD")
+              }
+          }
+
+          buildTypes {""", 1)
+          s = s.replace("        release {", "        release {\n            signingConfig signingConfigs.release", 1)
+          p.write_text(s)
+          PY
+
+      - name: Build signed APK
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleRelease
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Gully-Cricket-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: Gully-Cricket-Signed-APK
+          path: android/app/build/outputs/apk/release/app-release.apk
